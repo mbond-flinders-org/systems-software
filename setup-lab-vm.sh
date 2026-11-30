@@ -20,7 +20,7 @@
 
 set -uo pipefail
 
-SCRIPT_VERSION="2027.4"
+SCRIPT_VERSION="2027.5"
 LOG=/var/log/systems-software-setup.log
 HOSTNAME_WANTED="systems-software"
 IMAGES=("docker.io/library/alpine" "docker.io/library/python:3-slim")
@@ -155,6 +155,22 @@ if [ $HAVE_SYSTEMD -eq 1 ]; then
 else
   warn "no systemd running here — container limits cannot be set up (fine for testing only)"
 fi
+# Keep each user's container images OUT of their home folder. By default they
+# live in ~/.local/share/containers (thousands of files), which floods the
+# `find ~` and `ls -R ~` steps in the early labs. Here they go to
+# /var/lib/containers-rootless/<user>/storage instead.
+ROOTLESS_BASE=/var/lib/containers-rootless
+mkdir -p "$ROOTLESS_BASE/$STUDENT"; chmod 755 "$ROOTLESS_BASE"
+chown "$STUDENT:" "$ROOTLESS_BASE/$STUDENT"; chmod 700 "$ROOTLESS_BASE/$STUDENT"
+mkdir -p /etc/containers
+SC=/etc/containers/storage.conf
+if [ -f "$SC" ] && grep -q '^\[storage\]' "$SC"; then
+  sed -i '/^[[:space:]]*rootless_storage_path[[:space:]]*=/d' "$SC"
+  sed -i "/^\[storage\]/a rootless_storage_path = \"$ROOTLESS_BASE/\$USER/storage\"" "$SC"
+else
+  printf '[storage]\ndriver = "overlay"\nrootless_storage_path = "%s/$USER/storage"\n' "$ROOTLESS_BASE" > "$SC"
+fi
+ok "container images will be stored in $ROOTLESS_BASE/$STUDENT (not in your home folder)"
 # Pull the images the labs use, as the student (rootless images are per user).
 RUN_AS=(runuser -u "$STUDENT" -- env HOME="$STUDENT_HOME" XDG_RUNTIME_DIR="/run/user/$STUDENT_UID")
 for img in "${IMAGES[@]}"; do
