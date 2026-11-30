@@ -20,7 +20,7 @@
 
 set -uo pipefail
 
-SCRIPT_VERSION="2027.5"
+SCRIPT_VERSION="2027.9"
 LOG=/var/log/systems-software-setup.log
 HOSTNAME_WANTED="systems-software"
 IMAGES=("docker.io/library/alpine" "docker.io/library/python:3-slim")
@@ -40,7 +40,7 @@ PACKAGES=(
 )
 
 # ---- output helpers ---------------------------------------------------------
-step() { printf '\n==> %s\n' "$*"; }
+step() { printf '\n==> %s  (%s)\n' "$*" "$(date +%H:%M:%S)"; }
 ok()   { printf '    ok    %s\n' "$*"; }
 warn() { printf '    WARN  %s\n' "$*"; WARNINGS=$((WARNINGS+1)); }
 fail() { printf '\nSETUP STOPPED: %s\n' "$*"; exit 1; }
@@ -63,6 +63,7 @@ HAVE_SYSTEMD=0; [ -d /run/systemd/system ] && HAVE_SYSTEMD=1
 
 exec > >(tee -a "$LOG") 2>&1
 echo "---- setup-lab-vm.sh $SCRIPT_VERSION  $(date -Is)  user=$STUDENT  $PRETTY_NAME  $ARCH"
+START_TIME=$(date +%s)
 [ "${VERSION_ID:-}" = "26.04" ] || warn "built for Ubuntu 26.04 — this is $VERSION_ID. Continuing — if anything fails, post on the Canvas discussion board."
 
 # ---- 0b. use the whole virtual disk --------------------------------------------
@@ -89,9 +90,19 @@ fi
 
 # ---- 1. full (not minimized) system: man pages are needed --------------------
 step "Checking for a minimized install"
-if [ -f /etc/dpkg/dpkg.cfg.d/excludes ] && command -v unminimize >/dev/null; then
-  echo "    This is a minimized image (no man pages). Restoring — this takes a few minutes."
-  yes | unminimize >/dev/null 2>&1 && ok "restored the full system" || warn "unminimize did not finish"
+if [ -f /etc/dpkg/dpkg.cfg.d/excludes ]; then
+  echo "    This is a minimized install (no manual pages). Restoring - this can take 15-20 minutes. Leave it running."
+  # Newer releases ship unminimize as its own package; install it if it is missing.
+  command -v unminimize >/dev/null || { apt-get update -qq && apt-get install -y -qq unminimize >/dev/null 2>&1; }
+  if command -v unminimize >/dev/null; then
+    # Judge by the result, not the exit status: with pipefail, `yes` ends with
+    # SIGPIPE, so the pipeline reports failure even when unminimize worked.
+    yes | unminimize >/dev/null 2>&1
+    [ ! -f /etc/dpkg/dpkg.cfg.d/excludes ] \
+      && ok "restored the full system" || warn "unminimize did not finish - run: sudo unminimize"
+  else
+    warn "minimized install, and unminimize could not be installed - run: sudo apt install unminimize, then sudo unminimize"
+  fi
 else
   ok "full install"
 fi
@@ -338,6 +349,7 @@ cat > "$TOOLS/collect-mount-evidence.sh" <<'LAB_TOOL_END'
 #   mount.txt       the output of trying to mount it, and the exit status
 #   findmnt.txt     what is mounted there afterwards (empty: nothing)
 #   dmesg.txt       the last 20 kernel messages
+#   collected.txt   when, where and by whom the evidence was collected
 # It tries the mount once (as `sudo mount -a` would for this entry); it
 # changes nothing else.
 set -u
@@ -346,6 +358,7 @@ mp="${1:?usage: sudo collect-mount-evidence.sh <mountpoint> <evidence-dir>}"
 out="${2:?usage: sudo collect-mount-evidence.sh <mountpoint> <evidence-dir>}"
 FSTAB="${FSTAB:-/etc/fstab}"      # staff testing only: another fstab file
 mkdir -p "$out"
+printf 'collected: %s\nmachine: %s\nuser: %s\nmountpoint: %s\n' "$(date -Is)" "$(hostname)" "${SUDO_USER:-root}" "$mp" > "$out/collected.txt"
 cp "$FSTAB" "$out/fstab"
 blkid -c /dev/null > "$out/blkid.txt" 2>&1
 lsblk -f > "$out/lsblk.txt" 2>&1
@@ -515,7 +528,10 @@ done
 CPUS=$(nproc)
 [ "$CPUS" -ge 2 ] && ok "$CPUS CPUs" || warn "this machine has $CPUS CPU — the labs expect 2. Local VM: set 2 CPUs in its settings. Cloud: choose a 2-CPU size."
 
+TOOK=$(( $(date +%s) - START_TIME ))
 printf '\n'
+echo "Started $(date -d "@$START_TIME" +%H:%M), finished $(date +%H:%M) - took $((TOOK/60)) min $((TOOK%60)) s."
+echo "---- finished $(date -Is)  took ${TOOK}s  warnings=$WARNINGS" >> "$LOG"
 if [ $WARNINGS -eq 0 ]; then
   echo "DONE — your lab machine is ready. Log out and log back in (type: exit)."
 else
