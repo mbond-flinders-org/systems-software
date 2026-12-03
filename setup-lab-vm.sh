@@ -20,7 +20,7 @@
 
 set -uo pipefail
 
-SCRIPT_VERSION="2027.10"
+SCRIPT_VERSION="2027.11"
 LOG=/var/log/systems-software-setup.log
 HOSTNAME_WANTED="systems-software"
 IMAGES=("docker.io/library/alpine" "docker.io/library/python:3-slim")
@@ -383,6 +383,19 @@ dmesg | tail -n 20 > "$out/dmesg.txt" 2>&1
 [ -n "${SUDO_USER:-}" ] && chown -R "$SUDO_USER:" "$out"
 echo "Evidence saved in $out"
 LAB_TOOL_END
+# Lab 6 checkpoint q3: saved df -i output to practise on (the same file the
+# CodeGrade check uses). Students copy it: cp /opt/systems-software/df-i.txt ~/lab6/
+cat > "$TOOLS/df-i.txt" <<'LAB_TOOL_END'
+Filesystem                         Inodes  IUsed   IFree IUse% Mounted on
+tmpfs                              500371    912  499459    1% /run
+/dev/mapper/ubuntu--vg-ubuntu--lv 1474560 112907 1361653    8% /
+tmpfs                              500371      1  500370    1% /dev/shm
+/dev/sda2                          131072    320  130752    1% /boot
+/dev/loop3                          16384  16384       0  100% /srv/database
+/dev/loop4                          16384    205   16179    2% /srv/data
+tmpfs                              100074     27  100047    1% /run/user/1000
+LAB_TOOL_END
+chmod 644 "$TOOLS/df-i.txt"
 chmod 755 "$TOOLS"/*.sh
 ok "lab tools in $TOOLS"
 
