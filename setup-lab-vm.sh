@@ -20,7 +20,7 @@
 
 set -uo pipefail
 
-SCRIPT_VERSION="2027.9"
+SCRIPT_VERSION="2027.10"
 LOG=/var/log/systems-software-setup.log
 HOSTNAME_WANTED="systems-software"
 IMAGES=("docker.io/library/alpine" "docker.io/library/python:3-slim")
@@ -35,6 +35,8 @@ PACKAGES=(
   procps strace lsof iproute2 util-linux
   # filesystems, devices, permissions
   e2fsprogs acl
+  # copying files out of the VM with scp (labs 7 and 9)
+  openssh-server
   # containers (rootless podman)
   podman uidmap
 )
@@ -131,6 +133,17 @@ fi
 FREE_GB=$(df -BG --output=avail / | tail -1 | tr -dc 0-9)
 [ "${FREE_GB:-0}" -ge 3 ] && ok "${FREE_GB} GB free on the VM's disk" \
   || warn "only ${FREE_GB} GB free on the VM's disk — the labs need about 3 GB free"
+
+# ---- 2c. SSH, for copying files out of the VM ----------------------------------
+# Labs 7 and 9 copy scripts to the laptop with scp. The VM is only reachable
+# from the laptop once the student adds a port-forwarding rule (VirtualBox) -
+# the Lab 7 sheet shows how. Ubuntu starts sshd on demand through ssh.socket.
+systemctl enable --now ssh.socket >/dev/null 2>&1 || systemctl enable --now ssh >/dev/null 2>&1
+if ss -ltn 2>/dev/null | grep -qE ':22[[:space:]]'; then
+  ok "SSH server ready (used from Lab 7 to copy files out)"
+else
+  warn "SSH server is not listening - run: sudo systemctl enable --now ssh"
+fi
 
 # ---- 3. machine identity and kernel settings ------------------------------------
 step "Setting the machine name and kernel settings"
